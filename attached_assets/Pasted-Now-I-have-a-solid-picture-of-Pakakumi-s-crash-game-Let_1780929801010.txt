@@ -1,0 +1,27 @@
+Now I have a solid picture of Pakakumi's crash game. Let me build a comprehensive, annotated UI structure mockup.Here's a breakdown of each zone and why it exists:
+
+**Zone 1 — Top nav bar**
+Always visible. Shows the user's KES balance, a prominent Deposit (M-Pesa) button, and authentication. Pakakumi targets a mobile-first Kenyan audience, so M-Pesa integration is front-and-center, not buried in settings.
+
+**Zone 2 — Game canvas**
+The heart of the UI. The signature visual is a rising line chart — the multiplier starts at 1.00× and climbs, and players must click "Cash Out" to secure winnings at the current multiplier before the game busts and drops to zero. The canvas needs to communicate three states clearly: *betting open*, *round live*, and *crashed* — usually with color and an animation.
+
+**Zone 3 — Round history pills**
+A scrollable row of recent crash values. This is crucial because players use pattern recognition (even if statistically flawed) to decide their next bet. Color-coding green/red at a glance is essential.
+
+**Zone 4 — Chat**
+The chat function is often placed in a secondary tab rather than always visible, as reviewers noted it wasn't immediately visible and required switching tabs. That's a known UX gap worth improving — a slide-out drawer works better.
+
+**Zone 5 — Bet panel**
+The primary action zone. Contains: amount input, quick-add buttons (e.g. +50, +100, Max), an **auto cash-out** field (set once, the game cashes you out automatically), and a big CTA button. Players can also set an auto cashout multiplier to protect winnings, which is a recommended strategy for safer play. A toggle between manual and auto-bet modes is also standard.
+
+**Zone 6 — Active bets feed**
+Shows anonymised usernames, their bet amounts, and whether they've cashed out (and at what multiplier) or busted. This is a major social/FOMO driver — watching others cash out at 10× while you're still holding is pure tension.
+
+**Zone 7 — Provably fair widget**
+Pakakumi uses a SHA-256 hash system so that each round's result is completely transparent and impossible to predict or rig. The hash, server seed, and client seed should be accessible after each round, typically in a collapsible panel.
+
+**Zone 8 & 9 — Stats & Leaderboard**
+Session stats build player self-awareness. The leaderboard drives social proof and keeps players engaged. Bet ranges run from 10 KES to 3,000 KES, so showing top winners motivates both small and high-stakes players.
+
+**Key mobile considerations:** The platform is designed for high-speed, low-latency gameplay where every millisecond matters — with touch-optimized controls and instant cash-out confirmation being critical. On mobile, Zones 2 and 5 stack vertically, with the bet panel pinned to the bottom of the screen for thumb-reach access.

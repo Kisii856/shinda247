@@ -1,0 +1,145 @@
+
+<h2 class="sr-only">UI critique of Shinda 24/7 crash game compared to Pakakumi standards</h2>
+<style>
+  .card { border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); background: var(--color-background-primary); padding: 13px 15px; margin-bottom: 10px; }
+  .group-label { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--color-text-tertiary); margin: 1.4rem 0 7px; }
+  .title { font-size: 14px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 5px; display: flex; align-items: center; gap: 8px; }
+  .desc { font-size: 12px; color: var(--color-text-secondary); line-height: 1.6; }
+  .fix { font-size: 12px; color: var(--color-text-primary); line-height: 1.6; margin-top: 6px; padding: 7px 10px; background: var(--color-background-secondary); border-radius: var(--border-radius-md); border-left: 2px solid #1D9E75; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: var(--border-radius-md); margin: 2px 2px 0 0; }
+  .b-red { background: #FCEBEB; color: #791F1F; }
+  .b-amber { background: #FAEEDA; color: #633806; }
+  .b-teal { background: #E1F5EE; color: #085041; }
+  .b-blue { background: #E6F1FB; color: #0C447C; }
+  .b-purple { background: #EEEDFE; color: #3C3489; }
+  .row { display: flex; gap: 10px; }
+  .col { flex: 1; min-width: 0; }
+  .sev { font-size: 10px; font-weight: 500; padding: 2px 7px; border-radius: 4px; }
+  .critical { background: #FCEBEB; color: #791F1F; }
+  .high { background: #FAEEDA; color: #633806; }
+  .medium { background: #E6F1FB; color: #0C447C; }
+</style>
+
+<div style="padding: 0.5rem 0 1rem;">
+
+  <div class="group-label">Critical — breaks the core loop</div>
+
+  <div class="card">
+    <div class="title">
+      <i class="ti ti-layout-sidebar" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+      Left sidebar wastes prime real estate
+      <span class="sev critical">Critical</span>
+    </div>
+    <div class="desc">The sidebar occupies ~240px of width permanently — that's 18% of a 1366px screen — and contains only 5 nav links. On a crash game, the player never navigates away mid-round. This sidebar pushes the game canvas and bet panel into a cramped zone. Pakakumi has no persistent sidebar; navigation lives in a compact top bar.</div>
+    <div class="fix">Replace the sidebar with a top nav bar. Move Home, History, Players, Profile into icon+label tabs in the header. Put Live Chat and Help as icon buttons far right. Free up the full width for the game canvas + bet panel side-by-side layout.</div>
+  </div>
+
+  <div class="card">
+    <div class="title">
+      <i class="ti ti-cash" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+      No bet panel visible anywhere
+      <span class="sev critical">Critical</span>
+    </div>
+    <div class="desc">The most important element of a crash game — the bet input, quick-add buttons, auto cash-out field, and the Place Bet / Cash Out CTA — is completely absent from the screenshot. Players cannot act. Either it's below the fold or it hasn't been built yet.</div>
+    <div class="fix">The bet panel must sit beside or directly below the game canvas, always visible without scrolling. On desktop: right column (280–300px wide). On mobile: pinned bottom sheet. It must include: amount input, +50/+100/Max chips, auto cash-out toggle, and a large green "Place Bet" that flips to a pulsing orange "Cash Out" during a live round.</div>
+  </div>
+
+  <div class="card">
+    <div class="title">
+      <i class="ti ti-chart-line" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+      Game canvas shows no chart — just a multiplier number
+      <span class="sev critical">Critical</span>
+    </div>
+    <div class="desc">The canvas is a black rectangle with "1.00x" and "NEXT ROUND SOON". There's no rising line, no trajectory, no visual tension. The animated curve is the entire emotional experience of a crash game — watching it climb creates the urge to hold on or cash out.</div>
+    <div class="fix">Implement a Canvas/SVG line chart that draws in real time as the multiplier grows. The line should accelerate upward exponentially. Add a small rocket/plane icon at the tip. When the game busts, the line should sharply drop with a red flash and shake animation on the multiplier number.</div>
+  </div>
+
+  <div class="group-label">High priority — trust & usability</div>
+
+  <div class="row">
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-clock" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        Betting window timer missing
+        <span class="sev high">High</span>
+      </div>
+      <div class="desc">"Next Round Soon" is vague. Players need a countdown (5–4–3–2–1) so they know exactly when the round starts and when betting closes.</div>
+      <div class="fix">Show a circular or bar countdown timer. Disable the Place Bet button and grey out the input when the window closes. Flash an "Accepting bets" green status when it reopens.</div>
+    </div>
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-history" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        No round history strip
+        <span class="sev high">High</span>
+      </div>
+      <div class="desc">There's no row of recent crash multipliers anywhere. This is one of the first things players look at to gauge "how the game is running" before placing a bet.</div>
+      <div class="fix">Add a horizontal pill row just above or below the game canvas. Last 10–15 results. Color-code: green ≥ 2×, amber 1.5–2×, red ≤ 1.5×. Animate new pills sliding in from the left.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-users" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        Active bets panel is empty
+        <span class="sev high">High</span>
+      </div>
+      <div class="desc">The right panel shows "No bets this round" with three column headers (Player, At, Bet) but no data and no fallback state. This looks broken even when correct.</div>
+      <div class="fix">Show skeleton rows while waiting. Populate with other players' anonymised bets as they come in. Highlight cashed-out rows in green and busted rows in red in real time. Add a round player count badge ("12 players this round").</div>
+    </div>
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-bell" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        Round history pills in header are confusing
+        <span class="sev high">High</span>
+      </div>
+      <div class="desc">3.47x, 8.02x, 1.34x, 1.00x, 1.00x appear in the top nav bar between the balance and logout. Most players won't read these as history — they look like nav tabs or filter buttons.</div>
+      <div class="fix">Move these pills out of the nav bar entirely. Place them in a dedicated strip below the canvas, clearly labelled "Recent rounds". The nav bar should only contain identity, balance, and actions.</div>
+    </div>
+  </div>
+
+  <div class="group-label">Medium — polish & engagement</div>
+
+  <div class="row">
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-palette" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        Canvas background is too dark/static
+        <span class="sev medium">Medium</span>
+      </div>
+      <div class="desc">The black starfield canvas has no life during the waiting phase. It should communicate game state through colour and motion.</div>
+      <div class="fix">Betting phase: dim canvas with a pulsing "Accepting bets" overlay. Live phase: brighten, start drawing the curve. Bust: flash red, show final multiplier large. Use colour temperature — cool blues during wait, warm greens during climb, harsh red on bust.</div>
+    </div>
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-coin" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        KES 0.00 balance is not actionable
+        <span class="sev medium">Medium</span>
+      </div>
+      <div class="desc">The balance sits in two places (sidebar and header) but neither has a clear "top up" nudge when it's zero. A new user with KES 0.00 has no obvious next step.</div>
+      <div class="fix">When balance is 0, make the Deposit button pulse subtly and add a small inline nudge: "Add funds to play →". Remove the duplicate balance in the sidebar — one source of truth in the header is enough.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-device-mobile" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        Not optimised for mobile
+        <span class="sev medium">Medium</span>
+      </div>
+      <div class="desc">The sidebar + wide canvas layout will break on a 390px phone screen, which is where most Kenyan players will access it.</div>
+      <div class="fix">Mobile layout: top bar → full-width canvas → round history strip → pinned bottom sheet for bet panel. Sidebar collapses to a hamburger menu. Bet/cashout button must be thumb-reachable (bottom 25% of screen).</div>
+    </div>
+    <div class="card col">
+      <div class="title">
+        <i class="ti ti-shield-check" aria-hidden="true" style="font-size:16px; color:var(--color-text-secondary);"></i>
+        No provably fair indicator
+        <span class="sev medium">Medium</span>
+      </div>
+      <div class="desc">There's no visible hash or fairness widget. Pakakumi leads with this as a trust signal. Without it, players have no reason to trust the outcome.</div>
+      <div class="fix">Add a small "Provably Fair" badge near the canvas. After each round, show the SHA-256 hash in a collapsible row so players can verify. Link to a verification guide.</div>
+    </div>
+  </div>
+
+</div>
