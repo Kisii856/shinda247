@@ -47,21 +47,15 @@ export function useGameSocket(token: string | null) {
   const flyStartRef       = useRef<number | null>(null);
   const countdownRef      = useRef<ReturnType<typeof setInterval> | null>(null);
   const bettingEndsAtRef  = useRef<number | null>(null);
-  // Stable ref so canvas can read multiplier without re-subscribing
   const elapsedRef        = useRef<number>(0);
 
   const startTicker = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     flyStartRef.current = Date.now();
-
     const tick = () => {
       const elapsed = Date.now() - (flyStartRef.current ?? Date.now());
       elapsedRef.current = elapsed;
-      setGameState(s => ({
-        ...s,
-        elapsedMs:  elapsed,
-        multiplier: elapsedToMultiplier(elapsed),
-      }));
+      setGameState(s => ({ ...s, elapsedMs: elapsed, multiplier: elapsedToMultiplier(elapsed) }));
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
@@ -79,8 +73,7 @@ export function useGameSocket(token: string | null) {
       const remaining = Math.max(0, (bettingEndsAtRef.current ?? 0) - Date.now());
       setCountdown(Math.ceil(remaining / 1000));
       if (remaining <= 0 && countdownRef.current) {
-        clearInterval(countdownRef.current);
-        countdownRef.current = null;
+        clearInterval(countdownRef.current); countdownRef.current = null;
       }
     };
     update();
@@ -97,8 +90,7 @@ export function useGameSocket(token: string | null) {
     switch (type) {
       case '1501': {
         const d = data as { id: number; wait_ms?: number };
-        stopTicker();
-        stopCountdown();
+        stopTicker(); stopCountdown();
         setActiveBets([]);
         setGameState(s => ({
           ...s, id: d.id, roundId: d.id, phase: 'waiting',
@@ -114,24 +106,18 @@ export function useGameSocket(token: string | null) {
         break;
       }
       case '1502': {
-        stopCountdown();
-        startTicker();
+        stopCountdown(); startTicker();
         setGameState(s => ({ ...s, phase: 'flying', multiplier: 1.0, elapsedMs: 0 }));
         break;
       }
       case '1503': {
-        // Server tick — used to correct drift. We already interpolate at 60fps.
         const elapsed = Number(data);
-        if (flyStartRef.current) {
-          // Correct flyStart based on authoritative server time
-          flyStartRef.current = Date.now() - elapsed;
-        }
+        if (flyStartRef.current) flyStartRef.current = Date.now() - elapsed;
         break;
       }
       case '1504': {
         const d = data as { gameCrash: number; elapsed: number; gameHash: string };
-        stopTicker();
-        stopCountdown();
+        stopTicker(); stopCountdown();
         setGameState(s => ({
           ...s, phase: 'crashed', multiplier: d.gameCrash,
           crashedAt: d.gameCrash, elapsedMs: d.elapsed,
@@ -194,23 +180,36 @@ export function useGameSocket(token: string | null) {
     }
   }, [startTicker, stopTicker, startCountdown, stopCountdown]);
 
+  const sendMsg = useCallback((type: string, data?: unknown) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type, data }));
+    }
+  }, []);
+
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
     const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = token
-      ? `${protocol}://${location.host}/ws?token=${encodeURIComponent(token)}`
-      : `${protocol}://${location.host}/ws`;
-    const ws = new WebSocket(url);
+    // Token is sent as first message after connection — NOT in the URL (security)
+    const ws = new WebSocket(`${protocol}://${location.host}/ws`);
     wsRef.current = ws;
-    ws.onopen  = () => setConnected(true);
+
+    ws.onopen = () => {
+      setConnected(true);
+      // Send auth immediately after connection if we have a token
+      if (token) {
+        ws.send(JSON.stringify({ type: 'auth', data: { token } }));
+      }
+    };
+
     ws.onmessage = (e) => {
       try {
         const { type, data } = JSON.parse(e.data) as { type: string; data: unknown };
         handleServerEvent(type, data);
       } catch {}
     };
-    ws.onerror = () => {};
-    ws.onclose = () => {
+
+    ws.onerror  = () => {};
+    ws.onclose  = () => {
       setConnected(false);
       setTimeout(() => connect(), 2000);
     };
@@ -225,11 +224,5 @@ export function useGameSocket(token: string | null) {
     };
   }, [connect]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const send = useCallback((type: string, data?: unknown) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type, data }));
-    }
-  }, []);
-
-  return { gameState, activeBets, connected, send, countdown, flyStartRef, elapsedRef, chatMessages };
+  return { gameState, activeBets, connected, send: sendMsg, countdown, flyStartRef, elapsedRef, chatMessages };
 }

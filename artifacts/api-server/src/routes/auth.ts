@@ -3,9 +3,10 @@ import { randomBytes } from 'crypto';
 import bcrypt from 'bcryptjs';
 import { db } from '@workspace/db';
 import { users, otpCodes, sessions, wallets, transactions } from '@workspace/db';
-import { eq, and, gt } from 'drizzle-orm';
+import { eq, and, gt, ne } from 'drizzle-orm';
 import { logger } from '../lib/logger';
 import { requireAuth, type AuthRequest } from '../middleware/auth';
+import { authLimiter, registrationLimiter } from '../middleware/rate-limit';
 
 const router: IRouter = Router();
 const SALT_ROUNDS = 10;
@@ -22,14 +23,16 @@ function generateToken(): string {
   return randomBytes(48).toString('hex');
 }
 
-router.post('/auth/register', async (req, res) => {
-  const { phone, username, password } = req.body as { phone?: string; username?: string; password?: string };
+// ── Register ──────────────────────────────────────────────────────────────────
+router.post('/auth/register', registrationLimiter, authLimiter, async (req, res) => {
+  const { phone, username, password } = req.body as {
+    phone?: string; username?: string; password?: string;
+  };
 
   if (!phone || !username || !password) {
     res.status(400).json({ error: 'phone, username, and password are required' });
     return;
   }
-
   if (password.length < 6) {
     res.status(400).json({ error: 'Password must be at least 6 characters' });
     return;
@@ -56,10 +59,7 @@ router.post('/auth/register', async (req, res) => {
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
 
   const [user] = await db.insert(users).values({
-    phone:        normalized,
-    username:     cleanUsername,
-    passwordHash,
-    isActive:     true,
+    phone: normalized, username: cleanUsername, passwordHash, isActive: true,
   }).returning({ id: users.id, username: users.username });
 
   await db.insert(wallets).values({ userId: user.id, balanceCents: 0 });
@@ -69,11 +69,11 @@ router.post('/auth/register', async (req, res) => {
   await db.insert(sessions).values({ userId: user.id, token, expiresAt });
 
   logger.info({ userId: user.id, username: user.username }, 'User registered');
-
   res.json({ success: true, token, userId: user.id, username: user.username });
 });
 
-router.post('/auth/login', async (req, res) => {
+// ── Login ─────────────────────────────────────────────────────────────────────
+router.post('/auth/login', authLimiter, async (req, res) => {
   const { phone, password } = req.body as { phone?: string; password?: string };
 
   if (!phone || !password) {
@@ -88,14 +88,13 @@ router.post('/auth/login', async (req, res) => {
     .from(users)
     .where(eq(users.phone, normalized));
 
-  if (!user) { res.status(404).json({ error: 'Phone not registered. Please register first.' }); return; }
-  if (!user.isActive) { res.status(403).json({ error: 'Account deactivated' }); return; }
+  // Return same error for "not found" and "wrong password" to prevent user enumeration
+  if (!user || !user.isActive) {
+    res.status(401).json({ error: 'Invalid phone number or password' }); return;
+  }
 
-  const valid = user.passwordHash
-    ? await bcrypt.compare(password, user.passwordHash)
-    : false;
-
-  if (!valid) { res.status(401).json({ error: 'Incorrect password' }); return; }
+  const valid = user.passwordHash ? await bcrypt.compare(password, user.passwordHash) : false;
+  if (!valid) { res.status(401).json({ error: 'Invalid phone number or password' }); return; }
 
   const token     = generateToken();
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -104,6 +103,7 @@ router.post('/auth/login', async (req, res) => {
   res.json({ success: true, token, userId: user.id, username: user.username });
 });
 
+// ── Logout ────────────────────────────────────────────────────────────────────
 router.post('/auth/logout', async (req, res) => {
   const authHeader = req.headers.authorization;
   if (authHeader?.startsWith('Bearer ')) {
@@ -113,6 +113,7 @@ router.post('/auth/logout', async (req, res) => {
   res.json({ success: true });
 });
 
+// ── Me ────────────────────────────────────────────────────────────────────────
 router.get('/auth/me', async (req, res) => {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith('Bearer ')) { res.status(401).json({ error: 'Not authenticated' }); return; }
@@ -146,6 +147,7 @@ router.get('/auth/me', async (req, res) => {
   });
 });
 
+// ── Profile ───────────────────────────────────────────────────────────────────
 router.get('/auth/profile', requireAuth, async (req: AuthRequest, res) => {
   const userId = req.userId!;
 
@@ -168,8 +170,8 @@ router.get('/auth/profile', requireAuth, async (req: AuthRequest, res) => {
 
   let totalWonCents = 0, totalBetCents = 0;
   for (const t of txns) {
-    if (t.type === 'win') totalWonCents += Number(t.amountCents);
-    if (t.type === 'bet') totalBetCents += Number(t.amountCents);
+    if (t.type === 'win') totalWonCents  += Number(t.amountCents);
+    if (t.type === 'bet') totalBetCents  += Number(t.amountCents);
   }
 
   res.json({
@@ -185,6 +187,7 @@ router.get('/auth/profile', requireAuth, async (req: AuthRequest, res) => {
   });
 });
 
+// ── Update username ───────────────────────────────────────────────────────────
 router.patch('/auth/profile', requireAuth, async (req: AuthRequest, res) => {
   const { username } = req.body as { username?: string };
   if (!username) { res.status(400).json({ error: 'username is required' }); return; }
@@ -196,8 +199,50 @@ router.patch('/auth/profile', requireAuth, async (req: AuthRequest, res) => {
   if (existing && existing.id !== req.userId) { res.status(409).json({ error: 'Username already taken' }); return; }
 
   await db.update(users).set({ username: clean, updatedAt: new Date() }).where(eq(users.id, req.userId!));
-
   res.json({ success: true, username: clean });
+});
+
+// ── Change password (invalidates all other sessions) ─────────────────────────
+router.patch('/auth/password', requireAuth, async (req: AuthRequest, res) => {
+  const { currentPassword, newPassword } = req.body as {
+    currentPassword?: string; newPassword?: string;
+  };
+
+  if (!currentPassword || !newPassword) {
+    res.status(400).json({ error: 'currentPassword and newPassword are required' });
+    return;
+  }
+  if (newPassword.length < 6) {
+    res.status(400).json({ error: 'New password must be at least 6 characters' });
+    return;
+  }
+
+  const [user] = await db
+    .select({ passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, req.userId!));
+
+  if (!user?.passwordHash) {
+    res.status(400).json({ error: 'Account has no password set' }); return;
+  }
+
+  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!valid) { res.status(401).json({ error: 'Current password is incorrect' }); return; }
+
+  const newHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  await db.update(users).set({ passwordHash: newHash, updatedAt: new Date() }).where(eq(users.id, req.userId!));
+
+  // Invalidate all OTHER sessions — keep the current one active
+  const currentToken = req.headers.authorization?.slice(7);
+  if (currentToken) {
+    await db.delete(sessions)
+      .where(and(eq(sessions.userId, req.userId!), ne(sessions.token, currentToken)));
+  } else {
+    await db.delete(sessions).where(eq(sessions.userId, req.userId!));
+  }
+
+  logger.info({ userId: req.userId }, 'Password changed — other sessions invalidated');
+  res.json({ success: true, message: 'Password changed. All other devices have been logged out.' });
 });
 
 export default router;

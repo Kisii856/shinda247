@@ -24,28 +24,32 @@ export interface ActiveBet {
   cashedOutAt: number | null;
 }
 
-let currentGame: GameState | null = null;
-let activeBets: Map<number, ActiveBet> = new Map();
-let flyingStartTime: number | null = null;
+let currentGame: GameState | null        = null;
+let activeBets: Map<number, ActiveBet>   = new Map();
+let flyingStartTime: number | null       = null;
 let tickInterval: ReturnType<typeof setInterval> | null = null;
-let crashTimeout: ReturnType<typeof setTimeout> | null = null;
+let crashTimeout: ReturnType<typeof setTimeout> | null  = null;
 let hashChain: string[] = [];
 let chainIndex = 0;
 
-type EventHandler = (event: string, data: unknown) => void;
-let broadcast: EventHandler = () => {};
+// ── Cashout mutex: set to true synchronously the moment crashGame begins ──────
+let isCrashing = false;
 
-export function setBroadcast(fn: EventHandler) {
-  broadcast = fn;
-}
+// ── Callbacks ─────────────────────────────────────────────────────────────────
+type EventHandler     = (event: string, data: unknown) => void;
+type ChainAdvanceFn   = (index: number) => void;
+type AlertFn          = (level: 'warn' | 'error', data: object, msg: string) => void;
 
-export function getCurrentGame(): GameState | null {
-  return currentGame;
-}
+let broadcast: EventHandler   = () => {};
+let onChainAdvance: ChainAdvanceFn = () => {};
+let alert: AlertFn            = (level, data, msg) => console[level](msg, data);
 
-export function getActiveBets(): ActiveBet[] {
-  return Array.from(activeBets.values());
-}
+export function setBroadcast(fn: EventHandler)       { broadcast     = fn; }
+export function setOnChainAdvance(fn: ChainAdvanceFn){ onChainAdvance = fn; }
+export function setAlertFn(fn: AlertFn)              { alert         = fn; }
+
+export function getCurrentGame(): GameState | null { return currentGame; }
+export function getActiveBets(): ActiveBet[]       { return Array.from(activeBets.values()); }
 
 export async function getRecentGames(limit = 20) {
   return db
@@ -56,9 +60,10 @@ export async function getRecentGames(limit = 20) {
     .limit(limit);
 }
 
-export async function initGameEngine(chain: string[]): Promise<void> {
-  hashChain = chain;
-  chainIndex = 0;
+export async function initGameEngine(chain: string[], startIndex: number = 0): Promise<void> {
+  hashChain   = chain;
+  chainIndex  = startIndex;
+  isCrashing  = false;
 
   const [lastGame] = await db
     .select()
@@ -76,29 +81,23 @@ export async function initGameEngine(chain: string[]): Promise<void> {
 async function startNewRound(): Promise<void> {
   activeBets.clear();
   flyingStartTime = null;
+  isCrashing      = false;
 
   const prevHash = chainIndex > 0 ? hashChain[(chainIndex - 1) % hashChain.length] : undefined;
   const hash     = hashChain[chainIndex % hashChain.length];
   chainIndex++;
 
+  // Persist chain position so server restarts resume correctly
+  onChainAdvance(chainIndex);
+
   const [game] = await db
     .insert(games)
-    .values({
-      hash,
-      prevHash,
-      state:         'waiting',
-      bettingOpenAt: new Date(Date.now() + 2000),
-    })
+    .values({ hash, prevHash, state: 'waiting', bettingOpenAt: new Date(Date.now() + 2000) })
     .returning();
 
   currentGame = {
-    id:             game.id,
-    hash:           game.hash,
-    state:          'waiting',
-    crashPoint:     null,
-    elapsedMs:      0,
-    playerCount:    0,
-    totalBetsCents: 0,
+    id: game.id, hash: game.hash, state: 'waiting',
+    crashPoint: null, elapsedMs: 0, playerCount: 0, totalBetsCents: 0,
   };
 
   broadcast('1501', { id: game.id, wait_ms: 2000 });
@@ -126,9 +125,7 @@ async function closeBetting(gameId: number, hash: string): Promise<void> {
   flyingStartTime     = Date.now();
 
   await db.update(games).set({
-    state:          'flying',
-    bettingCloseAt: new Date(),
-    flyingStartAt:  new Date(),
+    state: 'flying', bettingCloseAt: new Date(), flyingStartAt: new Date(),
   }).where(eq(games.id, gameId));
 
   broadcast('1502', {});
@@ -156,16 +153,16 @@ async function closeBetting(gameId: number, hash: string): Promise<void> {
 async function crashGame(gameId: number, crashX100: number, elapsedMs: number): Promise<void> {
   if (!currentGame || currentGame.id !== gameId) return;
 
+  // ── Cashout mutex: set synchronously before any async work ────────────────
+  isCrashing = true;
+
   if (tickInterval) { clearInterval(tickInterval); tickInterval = null; }
 
   currentGame.state      = 'crashed';
   currentGame.crashPoint = crashX100;
 
   await db.update(games).set({
-    state:      'crashed',
-    crashPoint: crashX100,
-    crashedAt:  new Date(),
-    elapsedMs,
+    state: 'crashed', crashPoint: crashX100, crashedAt: new Date(), elapsedMs,
   }).where(eq(games.id, gameId));
 
   for (const [userId, bet] of activeBets.entries()) {
@@ -177,11 +174,8 @@ async function crashGame(gameId: number, crashX100: number, elapsedMs: number): 
   }
 
   broadcast('1504', {
-    forced:    false,
-    elapsed:   elapsedMs,
-    gameId,
-    gameCrash: crashX100 / 100,
-    gameHash:  currentGame.hash,
+    forced: false, elapsed: elapsedMs, gameId,
+    gameCrash: crashX100 / 100, gameHash: currentGame.hash,
   });
 
   setTimeout(() => startNewRound(), 3000);
@@ -205,26 +199,20 @@ export async function placeBet(
   if (amountCents > 300_000) {
     return { success: false, error: 'Maximum bet is KES 3,000' };
   }
+  if (autoCashoutAt !== null && (autoCashoutAt < 100 || autoCashoutAt > 100_000)) {
+    return { success: false, error: 'Auto-cashout must be between 1.00x and 1000x' };
+  }
 
   const debit = await debitWallet(userId, amountCents, 'bet', {
-    gameId:      currentGame.id,
+    gameId: currentGame.id,
     description: `Bet on game #${currentGame.id}`,
   });
 
-  if (!debit.success) {
-    return { success: false, error: debit.error };
-  }
+  if (!debit.success) return { success: false, error: debit.error };
 
   const [bet] = await db
     .insert(bets)
-    .values({
-      gameId:       currentGame.id,
-      userId,
-      amountCents,
-      state:        'active',
-      autoCashoutAt,
-      xid:          activeBets.size,
-    })
+    .values({ gameId: currentGame.id, userId, amountCents, state: 'active', autoCashoutAt, xid: activeBets.size })
     .returning({ id: bets.id });
 
   activeBets.set(userId, { userId, username, amountCents, autoCashoutAt, cashedOutAt: null });
@@ -234,13 +222,9 @@ export async function placeBet(
 
   broadcast('1507', {
     plays: [{
-      user_id:    userId,
-      username,
-      bet:        amountCents / 100,
-      game_id:    currentGame.id,
-      currency:   'KES',
-      idx:        activeBets.size - 1,
-      created_at: new Date().toISOString(),
+      user_id: userId, username, bet: amountCents / 100,
+      game_id: currentGame.id, currency: 'KES',
+      idx: activeBets.size - 1, created_at: new Date().toISOString(),
     }]
   });
 
@@ -252,6 +236,11 @@ export async function processCashout(
   gameId: number,
   _requestedMultX100?: number
 ): Promise<{ success: boolean; payoutCents?: number; error?: string }> {
+  // ── Cashout mutex check ────────────────────────────────────────────────────
+  if (isCrashing) {
+    return { success: false, error: 'Game has already crashed' };
+  }
+
   if (!currentGame || currentGame.id !== gameId) {
     return { success: false, error: 'Game not found' };
   }
@@ -266,7 +255,7 @@ export async function processCashout(
   if (!bet) return { success: false, error: 'No active bet found' };
   if (bet.cashedOutAt !== null) return { success: false, error: 'Already cashed out' };
 
-  const elapsed       = Date.now() - (flyingStartTime ?? 0);
+  const elapsed         = Date.now() - (flyingStartTime ?? 0);
   const currentMultX100 = Math.round(Math.exp(elapsed / 35000) * 100);
 
   bet.cashedOutAt = currentMultX100;
@@ -274,10 +263,8 @@ export async function processCashout(
   const payoutCents = Math.floor(bet.amountCents * currentMultX100 / 100);
 
   await db.update(bets).set({
-    state:         'cashed_out',
-    cashedOutAt:   currentMultX100,
-    cashedOutTime: new Date(),
-    payoutCents,
+    state: 'cashed_out', cashedOutAt: currentMultX100,
+    cashedOutTime: new Date(), payoutCents,
   }).where(and(eq(bets.gameId, gameId), eq(bets.userId, userId)));
 
   await creditWallet(userId, payoutCents, 'win', {
@@ -289,6 +276,21 @@ export async function processCashout(
     '0': { count: 1, amount: { KES: payoutCents / 100 } },
     [userId]: { '0': currentMultX100 / 100 },
   });
+
+  // ── Suspicious activity alerts ─────────────────────────────────────────────
+  if (payoutCents > 1_000_000) {
+    alert('warn', { userId, gameId, payoutCents, multiplierX100: currentMultX100, betCents: bet.amountCents },
+      'ALERT: Large payout detected');
+  }
+
+  // Flag suspiciously precise cashout timing (within 300ms of crash)
+  const crashX100 = computeCrashPoint(currentGame.hash);
+  const crashMs   = crashPointToElapsed(crashX100);
+  const timeToGo  = crashMs - elapsed;
+  if (timeToGo >= 0 && timeToGo < 300) {
+    alert('warn', { userId, gameId, elapsedMs: elapsed, crashMs, timeToGo, multiplierX100: currentMultX100 },
+      'ALERT: Suspiciously precise cashout timing');
+  }
 
   return { success: true, payoutCents };
 }

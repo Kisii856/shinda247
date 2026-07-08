@@ -8,6 +8,7 @@ export const users = pgTable('users', {
   passwordHash: varchar('password_hash', { length: 255 }),
   isActive:     boolean('is_active').notNull().default(true),
   isAdmin:      boolean('is_admin').notNull().default(false),
+  isBot:        boolean('is_bot').notNull().default(false),
   kycVerified:  boolean('kyc_verified').notNull().default(false),
   createdAt:    timestamp('created_at').notNull().defaultNow(),
   updatedAt:    timestamp('updated_at').notNull().defaultNow(),
