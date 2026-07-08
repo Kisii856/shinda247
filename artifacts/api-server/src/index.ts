@@ -5,6 +5,7 @@ import app from './app';
 import { logger } from './lib/logger';
 import { createWsServer, broadcast } from './lib/wsServer';
 import { initBots, startBotRound } from './lib/bots';
+import { pool } from '@workspace/db';
 import {
   db,
   initGameEngine,
@@ -16,6 +17,7 @@ import {
   serverSeeds,
   cleanupExpiredSessions,
   cleanupExpiredOtps,
+  checkDatabaseHealth,
 } from '@workspace/db';
 
 const rawPort = process.env['PORT'];
@@ -24,7 +26,7 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) throw new Error(`Invalid PORT value: "${rawPort}"`);
 
 const server = http.createServer(app);
-createWsServer(server);
+creatWsServer(server);
 
 // ── Wire game engine → WebSocket broadcasts ───────────────────────────────────
 setBroadcast((event, data) => {
@@ -68,7 +70,7 @@ async function loadOrCreateChain(): Promise<{
 
   // Generate new chain and persist seed
   const { chain, seed } = generateHashChain(1000);
-  const committedHash    = createHash('sha256').update(seed, 'utf8').digest('hex');
+  const committedHash = createHash('sha256').update(seed, 'utf8').digest('hex');
 
   const [newSeed] = await db
     .insert(serverSeeds)
@@ -86,7 +88,7 @@ async function loadOrCreateChain(): Promise<{
 const runCleanup = async () => {
   try {
     const sessionCount = await cleanupExpiredSessions();
-    const otpCount     = await cleanupExpiredOtps();
+    const otpCount = await cleanupExpiredOtps();
     if (sessionCount > 0 || otpCount > 0) {
       logger.info({ sessionCount, otpCount }, 'Cleanup: expired sessions/OTPs deleted');
     }
@@ -95,10 +97,44 @@ const runCleanup = async () => {
   }
 };
 
+// ── Graceful shutdown handler ─────────────────────────────────────────────────
+const gracefulShutdown = async (signal: string) => {
+  logger.info({ signal }, 'Graceful shutdown initiated');
+  
+  server.close(async () => {
+    logger.info('HTTP server closed');
+    
+    try {
+      await pool.end();
+      logger.info('Database pool closed');
+      process.exit(0);
+    } catch (err) {
+      logger.error({ err }, 'Error closing database pool');
+      process.exit(1);
+    }
+  });
+  
+  // Force shutdown after 30 seconds
+  setTimeout(() => {
+    logger.error('Forced shutdown after 30 seconds');
+    process.exit(1);
+  }, 30000);
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
 server.listen(port, async () => {
   logger.info({ port }, 'Server listening');
 
   try {
+    // Check database health before starting
+    const isHealthy = await checkDatabaseHealth();
+    if (!isHealthy) {
+      logger.error('Database health check failed on startup');
+      process.exit(1);
+    }
+
     const { chain, startIndex, seedId } = await loadOrCreateChain();
 
     // Persist chain position on every new round so restarts resume correctly
