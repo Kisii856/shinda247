@@ -1,153 +1,211 @@
-import { useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, LogIn, Plus } from 'lucide-react';
 
-type Mode = 'login' | 'register';
+type AuthMode = 'login' | 'register';
 
 export function AuthModal() {
-  const { login }   = useAuth();
-  const { toast }   = useToast();
-  const [mode, setMode]           = useState<Mode>('login');
-  const [phone, setPhone]         = useState('');
-  const [password, setPassword]   = useState('');
-  const [username, setUsername]   = useState('');
-  const [showPass, setShowPass]   = useState(false);
-  const [loading, setLoading]     = useState(false);
+  const { login } = useAuth();
+  const { toast } = useToast();
 
-  const handleSubmit = async () => {
-    if (!phone.trim() || !password.trim()) {
-      toast({ title: 'Enter phone and password', variant: 'destructive' }); return;
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [phone, setPhone] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setError(null);
+  }, [mode]);
+
+  const normalizePhone = (raw: string): string => {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.startsWith('0') && digits.length === 10) return '254' + digits.slice(1);
+    if (digits.startsWith('254') && digits.length === 12) return digits;
+    if (digits.startsWith('7') && digits.length === 9) return '254' + digits;
+    return digits;
+  };
+
+  const validateForm = (): boolean => {
+    if (!phone.trim()) {
+      setError('Phone number is required');
+      return false;
+    }
+    if (!password.trim()) {
+      setError('Password is required');
+      return false;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters');
+      return false;
     }
     if (mode === 'register' && !username.trim()) {
-      toast({ title: 'Enter a username', variant: 'destructive' }); return;
+      setError('Username is required');
+      return false;
     }
+    const normalized = normalizePhone(phone);
+    if (normalized.length !== 12) {
+      setError('Invalid phone number. Use format: 254XXXXXXXXX');
+      return false;
+    }
+    return true;
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!validateForm()) return;
 
     setLoading(true);
     try {
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-      const body     = mode === 'login'
-        ? { phone, password }
-        : { phone, password, username };
+      const body = {
+        phone: normalizePhone(phone),
+        password,
+        ...(mode === 'register' && { username }),
+      };
 
-      const res  = await fetch(endpoint, {
-        method:  'POST',
+      const res = await fetch(endpoint, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(body),
+        body: JSON.stringify(body),
       });
+
       const data = await res.json();
 
       if (!res.ok) {
-        toast({ title: data.error ?? 'Something went wrong', variant: 'destructive' });
+        setError(data.error ?? `${mode} failed`);
         return;
       }
 
-      login(data.token, data.userId, data.username);
-    } catch {
-      toast({ title: 'Network error. Please try again.', variant: 'destructive' });
+      if (data.token && data.userId && data.username) {
+        login(data.token, data.userId, data.username);
+        toast({
+          title: mode === 'login' ? 'Login successful' : 'Registration successful',
+          description: `Welcome, ${data.username}!`,
+        });
+      } else {
+        setError('Invalid response from server');
+      }
+    } catch (err) {
+      setError((err as Error).message || 'Network error. Please try again.');
+      console.error(`${mode} error:`, err);
     } finally {
       setLoading(false);
     }
   };
 
-  const switchMode = (m: Mode) => {
-    setMode(m);
-    setPassword('');
-    setUsername('');
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="bg-card border border-border/60 rounded-2xl p-8 w-full max-w-sm shadow-2xl mx-4">
-
-        <div className="text-center mb-8">
-          <div className="text-4xl mb-2">🚀</div>
-          <h1 className="text-2xl font-bold font-display text-foreground">Shinda 24/7</h1>
-          <p className="text-sm text-muted-foreground mt-1">Real-time crash game</p>
+    <div className="flex h-screen w-full items-center justify-center bg-gradient-to-br from-background to-background/80 p-4">
+      <div className="w-full max-w-md space-y-6 rounded-2xl border border-border/50 bg-card/95 backdrop-blur p-6 md:p-8">
+        {/* Header */}
+        <div className="space-y-2 text-center">
+          <div className="inline-block rounded-full bg-primary/10 p-3 mb-3">
+            <LogIn className="w-6 h-6 text-primary" />
+          </div>
+          <h1 className="text-2xl font-display font-bold">Shinda 24/7</h1>
+          <p className="text-sm text-muted-foreground">
+            {mode === 'login' ? 'Sign in to your account' : 'Create a new account'}
+          </p>
         </div>
 
-        <div className="flex gap-2 rounded-lg border border-border/50 p-1 mb-6">
-          {(['login', 'register'] as Mode[]).map(m => (
-            <button
-              key={m}
-              onClick={() => switchMode(m)}
-              className={`flex-1 py-2 rounded-md text-sm font-medium capitalize transition-colors ${
-                mode === m
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {m === 'login' ? 'Login' : 'Register'}
-            </button>
-          ))}
-        </div>
-
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-              Phone Number
-            </label>
-            <Input
-              placeholder="254712345678"
-              value={phone}
-              onChange={e => setPhone(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-              className="h-12 text-base"
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Phone */}
+          <div>
+            <label className="text-sm font-medium text-foreground">Phone Number</label>
+            <input
               type="tel"
+              placeholder="254XXXXXXXXX or 07XXXXXXXX"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              disabled={loading}
+              className="w-full mt-1.5 px-3 py-2.5 rounded-lg border border-border/50 bg-background/50 focus:bg-background focus:border-primary/50 focus:outline-none transition-colors placeholder:text-muted-foreground/50 disabled:opacity-50"
             />
-            <p className="text-xs text-muted-foreground">Format: 254XXXXXXXXX</p>
           </div>
 
+          {/* Username (Register only) */}
           {mode === 'register' && (
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                Username
-              </label>
-              <Input
-                placeholder="JohnDoe123"
+            <div>
+              <label className="text-sm font-medium text-foreground">Username</label>
+              <input
+                type="text"
+                placeholder="alphanumeric, 3-32 chars"
                 value={username}
-                onChange={e => setUsername(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-                className="h-12 text-base"
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={loading}
                 maxLength={32}
+                className="w-full mt-1.5 px-3 py-2.5 rounded-lg border border-border/50 bg-background/50 focus:bg-background focus:border-primary/50 focus:outline-none transition-colors placeholder:text-muted-foreground/50 disabled:opacity-50"
               />
             </div>
           )}
 
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-              Password
-            </label>
-            <div className="relative">
-              <Input
-                placeholder={mode === 'register' ? 'Min 6 characters' : 'Your password'}
-                type={showPass ? 'text' : 'password'}
+          {/* Password */}
+          <div>
+            <label className="text-sm font-medium text-foreground">Password</label>
+            <div className="relative mt-1.5">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Min 6 characters"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSubmit()}
-                className="h-12 text-base pr-12"
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
+                className="w-full px-3 py-2.5 rounded-lg border border-border/50 bg-background/50 focus:bg-background focus:border-primary/50 focus:outline-none transition-colors placeholder:text-muted-foreground/50 disabled:opacity-50"
               />
               <button
                 type="button"
-                onClick={() => setShowPass(s => !s)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                onClick={() => setShowPassword(!showPassword)}
+                disabled={loading}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
               >
-                {showPass ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
           </div>
 
-          <Button
-            className="w-full h-12 text-base mt-2"
-            onClick={handleSubmit}
+          {/* Error message */}
+          {error && (
+            <div className="rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
+              {error}
+            </div>
+          )}
+
+          {/* Submit button */}
+          <button
+            type="submit"
             disabled={loading}
+            className="w-full px-4 py-2.5 rounded-lg bg-primary text-primary-foreground font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
           >
-            {loading
-              ? (mode === 'login' ? 'Logging in...' : 'Creating Account...')
-              : (mode === 'login' ? 'Login' : 'Create Account')}
-          </Button>
+            {loading ? (
+              <>
+                <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
+                {mode === 'login' ? 'Signing in...' : 'Creating account...'}
+              </>
+            ) : (
+              <>
+                {mode === 'login' ? <LogIn className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {mode === 'login' ? 'Sign In' : 'Create Account'}
+              </>
+            )}
+          </button>
+        </form>
+
+        {/* Mode toggle */}
+        <div className="text-center text-sm">
+          <span className="text-muted-foreground">
+            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
+          </span>
+          <button
+            onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+            disabled={loading}
+            className="text-primary hover:text-primary/80 font-medium transition-colors disabled:opacity-50"
+          >
+            {mode === 'login' ? 'Sign up' : 'Sign in'}
+          </button>
         </div>
       </div>
     </div>

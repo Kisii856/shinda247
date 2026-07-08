@@ -1,94 +1,72 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 
-interface AuthState {
+interface AuthContextType {
   token: string | null;
   userId: number | null;
   username: string | null;
   balanceCents: number;
   isAuthenticated: boolean;
   isLoading: boolean;
-}
-
-interface AuthContextValue extends AuthState {
   login: (token: string, userId: number, username: string) => void;
-  logout: () => Promise<void>;
+  logout: () => void;
   refreshBalance: () => Promise<void>;
-  updateBalance: (cents: number) => void;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const TOKEN_KEY = 'shinda_token';
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [token, setToken] = useState<string | null>(null);
+  const [userId, setUserId] = useState<number | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
+  const [balanceCents, setBalanceCents] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [reconnecting, setReconnecting] = useState(false);
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AuthState>({
-    token:           null,
-    userId:          null,
-    username:        null,
-    balanceCents:    0,
-    isAuthenticated: false,
-    isLoading:       true,
-  });
-
-  const fetchMe = useCallback(async (token: string) => {
-    try {
-      const res = await fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        localStorage.removeItem(TOKEN_KEY);
-        setState(s => ({ ...s, token: null, userId: null, username: null, isAuthenticated: false, isLoading: false }));
-        return;
+  // Load auth from localStorage on mount
+  useEffect(() => {
+    const stored = localStorage.getItem('auth');
+    if (stored) {
+      try {
+        const { token: t, userId: uid, username: u, balanceCents: b } = JSON.parse(stored);
+        setToken(t);
+        setUserId(uid);
+        setUsername(u);
+        setBalanceCents(b);
+      } catch (err) {
+        console.error('Failed to restore auth from localStorage:', err);
+        localStorage.removeItem('auth');
       }
-      const data = await res.json();
-      setState({
-        token,
-        userId:          data.userId,
-        username:        data.username,
-        balanceCents:    data.balanceCents,
-        isAuthenticated: true,
-        isLoading:       false,
-      });
-    } catch {
-      setState(s => ({ ...s, isLoading: false }));
     }
+    setIsLoading(false);
   }, []);
 
+  // Persist auth to localStorage
   useEffect(() => {
-    const stored = localStorage.getItem(TOKEN_KEY);
-    if (stored) {
-      fetchMe(stored);
+    if (token && userId && username !== null) {
+      localStorage.setItem(
+        'auth',
+        JSON.stringify({ token, userId, username, balanceCents })
+      );
     } else {
-      setState(s => ({ ...s, isLoading: false }));
+      localStorage.removeItem('auth');
     }
-  }, [fetchMe]);
+  }, [token, userId, username, balanceCents]);
 
-  const login = useCallback((token: string, userId: number, username: string) => {
-    localStorage.setItem(TOKEN_KEY, token);
-    fetchMe(token);
-  }, [fetchMe]);
+  const login = useCallback((newToken: string, newUserId: number, newUsername: string) => {
+    setToken(newToken);
+    setUserId(newUserId);
+    setUsername(newUsername);
+  }, []);
 
-  const logout = useCallback(async () => {
-    const token = localStorage.getItem(TOKEN_KEY);
-    if (token) {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {});
-    }
-    localStorage.removeItem(TOKEN_KEY);
-    setState({
-      token:           null,
-      userId:          null,
-      username:        null,
-      balanceCents:    0,
-      isAuthenticated: false,
-      isLoading:       false,
-    });
+  const logout = useCallback(() => {
+    setToken(null);
+    setUserId(null);
+    setUsername(null);
+    setBalanceCents(0);
+    localStorage.removeItem('auth');
   }, []);
 
   const refreshBalance = useCallback(async () => {
-    const token = state.token ?? localStorage.getItem(TOKEN_KEY);
     if (!token) return;
     try {
       const res = await fetch('/api/wallet', {
@@ -96,24 +74,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       if (res.ok) {
         const data = await res.json();
-        setState(s => ({ ...s, balanceCents: data.balanceCents }));
+        setBalanceCents(data.balanceCents ?? 0);
       }
-    } catch {}
-  }, [state.token]);
+    } catch (err) {
+      console.error('Failed to refresh balance:', err);
+    }
+  }, [token]);
 
-  const updateBalance = useCallback((cents: number) => {
-    setState(s => ({ ...s, balanceCents: cents }));
-  }, []);
+  // Periodically refresh balance (every 30 seconds)
+  useEffect(() => {
+    if (!token) return;
+    const interval = setInterval(refreshBalance, 30000);
+    return () => clearInterval(interval);
+  }, [token, refreshBalance]);
+
+  // Show reconnecting indicator when WebSocket disconnects
+  const showReconnecting = (show: boolean) => {
+    setReconnecting(show);
+  };
 
   return (
-    <AuthContext.Provider value={{ ...state, login, logout, refreshBalance, updateBalance }}>
+    <AuthContext.Provider
+      value={{
+        token,
+        userId,
+        username,
+        balanceCents,
+        isAuthenticated: !!token,
+        isLoading,
+        login,
+        logout,
+        refreshBalance,
+      }}
+    >
+      {reconnecting && (
+        <div className="fixed top-4 right-4 z-50 bg-warning/10 border border-warning/30 rounded-lg px-4 py-2 flex items-center gap-2">
+          <div className="w-2 h-2 bg-warning rounded-full animate-pulse" />
+          <span className="text-sm text-warning">Reconnecting...</span>
+        </div>
+      )}
       {children}
     </AuthContext.Provider>
   );
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
-  return ctx;
+  const context = useContext(AuthContext);
+  if (context === undefined) {
+    throw new Error('useAuth must be used within AuthProvider');
+  }
+  return context;
 }
