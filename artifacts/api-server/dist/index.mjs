@@ -65540,6 +65540,7 @@ var routes_default = router6;
 // src/app.ts
 var __dirname2 = path.dirname(fileURLToPath(import.meta.url));
 var app = (0, import_express7.default)();
+app.set("trust proxy", 1);
 app.use(
   (0, import_pino_http.default)({
     logger,

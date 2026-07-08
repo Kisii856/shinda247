@@ -11,6 +11,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
 
+// Replit (and most PaaS hosts) sit behind a reverse proxy — trust one hop
+// so express-rate-limit can read the real client IP from X-Forwarded-For.
+app.set('trust proxy', 1);
+
 app.use(
   pinoHttp({
     logger,
