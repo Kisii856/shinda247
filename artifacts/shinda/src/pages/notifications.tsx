@@ -1,46 +1,62 @@
-import { Sidebar } from "@/components/layout/sidebar";
-import { useGetGameHistory } from "@workspace/api-client-react";
-import { cn } from "@/lib/utils";
-import { Bell, Zap, Trophy, TrendingUp, Info } from "lucide-react";
+import { useState, useEffect } from 'react';
+import { Sidebar } from '@/components/layout/sidebar';
+import { cn } from '@/lib/utils';
+import { Bell, Zap, Trophy, TrendingUp, Info } from 'lucide-react';
+
+interface GameRound {
+  id: number;
+  crashedAt: number;
+  createdAt: string;
+}
 
 export default function NotificationsPage() {
-  const { data: history } = useGetGameHistory({ limit: 20 }, { query: { refetchInterval: 10000 } });
+  const [history, setHistory] = useState<GameRound[]>([]);
 
-  const notifications = history?.map((round, i) => {
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const res = await fetch('/api/game/history?limit=20');
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (!cancelled) setHistory(data);
+      } catch {}
+    };
+
+    load();
+    const interval = setInterval(load, 10_000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, []);
+
+  const notifications = history.map(round => {
     const crash = round.crashedAt;
     let icon = Info;
-    let color = "text-muted-foreground";
-    let bg = "bg-secondary/30";
-    let title = `Round #${round.id} ended at ${crash.toFixed(2)}x`;
-    let message = "The rocket has landed.";
+    let color = 'text-muted-foreground';
+    let bg    = 'bg-secondary/30';
+    let title   = `Round #${round.id} ended at ${crash.toFixed(2)}x`;
+    let message = 'The rocket has landed.';
 
     if (crash >= 10) {
-      icon = Trophy;
-      color = "text-yellow-400";
-      bg = "bg-yellow-500/10";
-      title = `Mega crash at ${crash.toFixed(2)}x!`;
-      message = "High multiplier round — big wins for those who cashed out!";
+      icon = Trophy; color = 'text-yellow-400'; bg = 'bg-yellow-500/10';
+      title   = `Mega crash at ${crash.toFixed(2)}x!`;
+      message = 'High multiplier round — big wins for those who cashed out!';
     } else if (crash >= 5) {
-      icon = TrendingUp;
-      color = "text-success";
-      bg = "bg-success/10";
-      title = `Big round! Crashed at ${crash.toFixed(2)}x`;
-      message = "Decent multiplier — good cashout opportunity.";
+      icon = TrendingUp; color = 'text-success'; bg = 'bg-success/10';
+      title   = `Big round! Crashed at ${crash.toFixed(2)}x`;
+      message = 'Decent multiplier — good cashout opportunity.';
     } else if (crash >= 2) {
-      icon = Zap;
-      color = "text-warning";
-      bg = "bg-warning/10";
-      title = `Round #${round.id} crashed at ${crash.toFixed(2)}x`;
-      message = "Moderate round. Stay alert!";
+      icon = Zap; color = 'text-warning'; bg = 'bg-warning/10';
+      title   = `Round #${round.id} crashed at ${crash.toFixed(2)}x`;
+      message = 'Moderate round. Stay alert!';
     } else {
-      color = "text-destructive";
-      bg = "bg-destructive/10";
-      title = `Early crash at ${crash.toFixed(2)}x`;
+      color = 'text-destructive'; bg = 'bg-destructive/10';
+      title   = `Early crash at ${crash.toFixed(2)}x`;
       message = `Round #${round.id} crashed early. Better luck next time.`;
     }
 
     return { id: round.id, icon, color, bg, title, message, time: round.createdAt };
-  }) ?? [];
+  });
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
@@ -69,16 +85,13 @@ export default function NotificationsPage() {
             </div>
           ) : (
             <div className="max-w-2xl mx-auto space-y-3">
-              {notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className={cn("flex items-start gap-4 p-4 rounded-2xl border border-border/30", n.bg)}
-                >
-                  <div className={cn("mt-0.5 shrink-0", n.color)}>
+              {notifications.map(n => (
+                <div key={n.id} className={cn('flex items-start gap-4 p-4 rounded-2xl border border-border/30', n.bg)}>
+                  <div className={cn('mt-0.5 shrink-0', n.color)}>
                     <n.icon className="w-5 h-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className={cn("font-bold text-sm", n.color)}>{n.title}</p>
+                    <p className={cn('font-bold text-sm', n.color)}>{n.title}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">{n.message}</p>
                   </div>
                   <span className="text-xs text-muted-foreground shrink-0">
