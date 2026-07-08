@@ -46,16 +46,18 @@ export function Topbar({ onChatOpen, chatUnread = 0 }: TopbarProps) {
           {NAV_TABS.map(tab => {
             const isActive = location === tab.href;
             return (
-              <Link key={tab.href} href={tab.href}>
-                <a className={cn(
+              <Link
+                key={tab.href}
+                href={tab.href}
+                className={cn(
                   'flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors whitespace-nowrap',
                   isActive
                     ? 'bg-primary/10 text-primary'
                     : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
-                )}>
-                  <tab.icon className="w-4 h-4" />
-                  {tab.label}
-                </a>
+                )}
+              >
+                <tab.icon className="w-4 h-4" />
+                {tab.label}
               </Link>
             );
           })}

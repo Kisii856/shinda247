@@ -193,7 +193,7 @@ export async function placeBet(
   amountCents: number,
   autoCashoutAt: number | null
 ): Promise<{ success: boolean; error?: string; betId?: number }> {
-  if (!currentGame || currentGame.state !== 'betting') {
+  if (!currentGame || (currentGame.state !== 'betting' && currentGame.state !== 'waiting')) {
     return { success: false, error: 'Betting is not open' };
   }
   if (activeBets.has(userId)) {
