@@ -26,7 +26,7 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) throw new Error(`Invalid PORT value: "${rawPort}"`);
 
 const server = http.createServer(app);
-creatWsServer(server);
+createWsServer(server);
 
 // ── Wire game engine → WebSocket broadcasts ───────────────────────────────────
 setBroadcast((event, data) => {

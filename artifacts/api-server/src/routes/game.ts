@@ -137,9 +137,11 @@ router.get('/players/leaderboard', optionalAuth, async (_req, res) => {
       return profitB - profitA;
     });
   res.json(sorted.map(b => ({
-    id:       b.userId,
-    username: b.username,
-    profit:   Math.floor(b.amountCents * (b.cashedOutAt ?? 0) / 100 - b.amountCents) / 100,
+    id:          b.userId,
+    username:    b.username,
+    profit:      Math.floor(b.amountCents * (b.cashedOutAt ?? 0) / 100 - b.amountCents) / 100,
+    amount:      b.amountCents / 100,
+    multiplier:  (b.cashedOutAt ?? 0) / 100,
   })));
 });
 

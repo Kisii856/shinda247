@@ -5,8 +5,9 @@ import { Users, Trophy, Medal } from 'lucide-react';
 
 interface LeaderboardEntry {
   username: string;
-  multiplier: number;
+  profit: number;
   amount: number;
+  multiplier: number;
 }
 
 interface ActivePlayer {
@@ -19,13 +20,14 @@ interface ActivePlayer {
 
 const AVATAR_COLORS = ['bg-orange-500','bg-blue-500','bg-green-500','bg-purple-500','bg-pink-500','bg-teal-500','bg-red-500','bg-indigo-500'];
 const avatarColor = (name: string) => AVATAR_COLORS[name.charCodeAt(0) % AVATAR_COLORS.length];
-const rankColor   = (rank: number) => rank === 1 ? 'text-yellow-400' : rank === 2 ? 'text-gray-400' : rank === 3 ? 'text-amber-600' : 'text-muted-foreground';
+const rankColor = (rank: number) =>
+  rank === 1 ? 'text-yellow-400' : rank === 2 ? 'text-gray-400' : rank === 3 ? 'text-amber-600' : 'text-muted-foreground';
 
 export default function PlayersPage() {
-  const [leaderboard,    setLeaderboard]    = useState<LeaderboardEntry[]>([]);
-  const [activePlayers,  setActivePlayers]  = useState<ActivePlayer[]>([]);
-  const [loadingLb,      setLoadingLb]      = useState(true);
-  const [loadingActive,  setLoadingActive]  = useState(true);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [activePlayers, setActivePlayers] = useState<ActivePlayer[]>([]);
+  const [loadingLb, setLoadingLb] = useState(true);
+  const [loadingActive, setLoadingActive] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +52,7 @@ export default function PlayersPage() {
 
     loadLb();
     loadActive();
-    const lbInterval     = setInterval(loadLb,     5_000);
+    const lbInterval = setInterval(loadLb, 5_000);
     const activeInterval = setInterval(loadActive, 2_000);
     return () => { cancelled = true; clearInterval(lbInterval); clearInterval(activeInterval); };
   }, []);
@@ -84,8 +86,8 @@ export default function PlayersPage() {
                       <tr>
                         <th className="px-6 py-3 text-left">#</th>
                         <th className="px-6 py-3 text-left">Player</th>
+                        <th className="px-6 py-3 text-right">Profit</th>
                         <th className="px-6 py-3 text-right">Cash Out</th>
-                        <th className="px-6 py-3 text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -104,8 +106,12 @@ export default function PlayersPage() {
                               <span className="font-medium">{player.username}</span>
                             </div>
                           </td>
-                          <td className="px-6 py-3 text-right font-mono font-bold text-success">{player.multiplier.toFixed(2)}x</td>
-                          <td className="px-6 py-3 text-right font-mono">KES {player.amount.toLocaleString()}</td>
+                          <td className="px-6 py-3 text-right font-mono font-bold text-success">
+                            KES {player.profit?.toLocaleString?.() ?? player.profit}
+                          </td>
+                          <td className="px-6 py-3 text-right font-mono">
+                            {player.multiplier?.toFixed(2) ?? '—'}x
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -136,7 +142,7 @@ export default function PlayersPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {activePlayers.map(player => (
+                      {activePlayers.map((player) => (
                         <tr key={player.id} className="border-b border-border/30 hover:bg-secondary/20 transition-colors">
                           <td className="px-6 py-3">
                             <div className="flex items-center gap-2">

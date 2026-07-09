@@ -5,7 +5,7 @@ import { Bell, Zap, Trophy, TrendingUp, Info } from 'lucide-react';
 
 interface GameRound {
   id: number;
-  crashedAt: number;
+  crashPoint: number;
   createdAt: string;
 }
 
@@ -29,29 +29,29 @@ export default function NotificationsPage() {
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
-  const notifications = history.map(round => {
-    const crash = round.crashedAt;
+  const notifications = history.map((round) => {
+    const crash = round.crashPoint;
     let icon = Info;
     let color = 'text-muted-foreground';
-    let bg    = 'bg-secondary/30';
-    let title   = `Round #${round.id} ended at ${crash.toFixed(2)}x`;
+    let bg = 'bg-secondary/30';
+    let title = `Round #${round.id} ended at ${crash.toFixed(2)}x`;
     let message = 'The rocket has landed.';
 
     if (crash >= 10) {
       icon = Trophy; color = 'text-yellow-400'; bg = 'bg-yellow-500/10';
-      title   = `Mega crash at ${crash.toFixed(2)}x!`;
+      title = `Mega crash at ${crash.toFixed(2)}x!`;
       message = 'High multiplier round — big wins for those who cashed out!';
     } else if (crash >= 5) {
       icon = TrendingUp; color = 'text-success'; bg = 'bg-success/10';
-      title   = `Big round! Crashed at ${crash.toFixed(2)}x`;
+      title = `Big round! Crashed at ${crash.toFixed(2)}x`;
       message = 'Decent multiplier — good cashout opportunity.';
     } else if (crash >= 2) {
       icon = Zap; color = 'text-warning'; bg = 'bg-warning/10';
-      title   = `Round #${round.id} crashed at ${crash.toFixed(2)}x`;
+      title = `Round #${round.id} crashed at ${crash.toFixed(2)}x`;
       message = 'Moderate round. Stay alert!';
     } else {
       color = 'text-destructive'; bg = 'bg-destructive/10';
-      title   = `Early crash at ${crash.toFixed(2)}x`;
+      title = `Early crash at ${crash.toFixed(2)}x`;
       message = `Round #${round.id} crashed early. Better luck next time.`;
     }
 
@@ -85,7 +85,7 @@ export default function NotificationsPage() {
             </div>
           ) : (
             <div className="max-w-2xl mx-auto space-y-3">
-              {notifications.map(n => (
+              {notifications.map((n) => (
                 <div key={n.id} className={cn('flex items-start gap-4 p-4 rounded-2xl border border-border/30', n.bg)}>
                   <div className={cn('mt-0.5 shrink-0', n.color)}>
                     <n.icon className="w-5 h-5" />
