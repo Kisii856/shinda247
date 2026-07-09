@@ -32,10 +32,6 @@ function AppRoutes() {
     );
   }
 
-  if (!isAuthenticated) {
-    return <AuthModal />;
-  }
-
   return (
     <ErrorBoundary>
       <Switch>
@@ -46,6 +42,7 @@ function AppRoutes() {
         <Route path="/profile" component={ProfilePage} />
         <Route component={NotFound} />
       </Switch>
+      {!isAuthenticated && <AuthModal />}
     </ErrorBoundary>
   );
 }

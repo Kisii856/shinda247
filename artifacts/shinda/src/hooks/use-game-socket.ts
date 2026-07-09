@@ -55,7 +55,6 @@ export function useGameSocket(token: string | null) {
   const flyStartRef = useRef<number | null>(null);
 
   const connect = useCallback(() => {
-    if (!token) return;
     if (wsRef.current && wsRef.current.readyState < WebSocket.CLOSING) return;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -65,7 +64,9 @@ export function useGameSocket(token: string | null) {
     ws.onopen = () => {
       reconnectAttempt.current = 0;
       setConnected(true);
-      ws.send(JSON.stringify({ type: 'auth', data: { token } }));
+      if (token) {
+        ws.send(JSON.stringify({ type: 'auth', data: { token } }));
+      }
     };
 
     ws.onmessage = (event) => {
