@@ -5,7 +5,7 @@ import { History as HistoryIcon, TrendingUp, TrendingDown } from 'lucide-react';
 
 interface GameRound {
   id: number;
-  crashPoint: number;
+  crashPoint: number | null;
   hash: string;
   createdAt: string;
 }
@@ -32,14 +32,15 @@ export default function HistoryPage() {
     return () => { cancelled = true; clearInterval(interval); };
   }, []);
 
-  const avgCrash = history.length
-    ? (history.reduce((s, r) => s + r.crashPoint, 0) / history.length).toFixed(2)
+  const validRounds = history.filter((r): r is GameRound & { crashPoint: number } => r.crashPoint != null);
+  const avgCrash = validRounds.length
+    ? (validRounds.reduce((s, r) => s + r.crashPoint, 0) / validRounds.length / 100).toFixed(2)
     : '—';
-  const highestCrash = history.length
-    ? Math.max(...history.map((r) => r.crashPoint)).toFixed(2)
+  const highestCrash = validRounds.length
+    ? (Math.max(...validRounds.map((r) => r.crashPoint)) / 100).toFixed(2)
     : '—';
-  const lowestCrash = history.length
-    ? Math.min(...history.map((r) => r.crashPoint)).toFixed(2)
+  const lowestCrash = validRounds.length
+    ? (Math.min(...validRounds.map((r) => r.crashPoint)) / 100).toFixed(2)
     : '—';
 
   return (
@@ -91,18 +92,25 @@ export default function HistoryPage() {
                     <tr key={round.id} className="border-b border-border/30 hover:bg-secondary/20 transition-colors">
                       <td className="px-6 py-3 font-mono text-muted-foreground">#{round.id}</td>
                       <td className="px-6 py-3 font-mono font-bold text-lg">
-                        <span className={cn(
-                          round.crashPoint >= 5 ? 'text-success' :
-                          round.crashPoint >= 2 ? 'text-warning' : 'text-destructive'
-                        )}>
-                          {round.crashPoint.toFixed(2)}x
-                        </span>
+                        {round.crashPoint != null ? (
+                          <span className={cn(
+                            (round.crashPoint / 100) >= 5 ? 'text-success' :
+                            (round.crashPoint / 100) >= 2 ? 'text-warning' : 'text-destructive'
+                          )}>
+                            {(round.crashPoint / 100).toFixed(2)}x
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-sm">Pending</span>
+                        )}
                       </td>
                       <td className="px-6 py-3">
-                        {round.crashPoint >= 2
-                          ? <span className="flex items-center gap-1 text-success text-xs font-bold"><TrendingUp className="w-3 h-3" /> HIGH</span>
-                          : <span className="flex items-center gap-1 text-destructive text-xs font-bold"><TrendingDown className="w-3 h-3" /> LOW</span>
-                        }
+                        {round.crashPoint != null ? (
+                          (round.crashPoint / 100) >= 2
+                            ? <span className="flex items-center gap-1 text-success text-xs font-bold"><TrendingUp className="w-3 h-3" /> HIGH</span>
+                            : <span className="flex items-center gap-1 text-destructive text-xs font-bold"><TrendingDown className="w-3 h-3" /> LOW</span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">—</span>
+                        )}
                       </td>
                       <td className="px-6 py-3 font-mono text-muted-foreground text-xs">{round.hash.substring(0, 20)}...</td>
                       <td className="px-6 py-3 text-right text-muted-foreground text-xs">
